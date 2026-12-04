@@ -1,6 +1,23 @@
 # 掌控板协议与烧录参数
 
-全部数值在真实掌控板 2.0（ESP32-D0WDQ6 rev1，CP2104，8MB Flash）上实测确认。
+全部数值在真实掌控板 **2.0**（ESP32-D0WDQ6 rev1，CP2104/CH9102，8MB Flash）上实测确认。
+
+> ## 掌控板 3.0 是完全不同的东西（不要套用本协议）
+>
+> 实测 3.0：
+>
+> | 项目 | 实测值 |
+> | --- | --- |
+> | 芯片 | ESP32-S3（`machine='labplus_Ledong_v2 with ESP32S3'`） |
+> | 固件 | **MicroPython 1.24.1**（不是 Firmata） |
+> | USB | 原生 USB，显示为 `USB JTAG/serial debug unit`，端口 `/dev/cu.usbmodem101`，VID `0x303A` |
+> | 光线 | `from mpython import *; light.read()` → 浮点，量级约 0–4095 |
+> | 屏幕 | **没有 `oled` 对象**（2.0 的 OLED 指令不可用） |
+> | 其它 | `sound.read()`、`accelerometer.get_x/y/z()`（单位 g）、`button_a/b.value()`（0=按下） |
+>
+> 给 3.0 发 `F0 79 F7` 这类二进制命令，会被 Python REPL 当成输入并抛出
+> `NameError`/`SyntaxError`，**不会得到任何传感器数据**。
+> pinpong 也没有 3.0（S3）固件，网页烧录同样不适用。
 
 ## 1. 连接参数
 
@@ -65,6 +82,40 @@ const mag = Math.round(Math.hypot(ax, ay, az));   // 静止时应 ≈ 1000 mg
 | 3 | 向左 | 11 | 摇晃 |
 | 4 | 向右 | | |
 | 5 | 正面朝上 | | |
+
+## 2.5 OLED 屏幕（4 行 × 16 字符）
+
+屏幕指令同样走 DFROBOT 扩展 sysex，**实测中文正常、行号 1–4**：
+
+| 操作 | 载荷（`F0 0D` 之后） | 说明 |
+| --- | --- | --- |
+| 第 N 行写文字 | `16 09 <行> <len_hi> <len_lo> <文本字节逐字节 7 位编码>` | len 为 **UTF-8 字节数** |
+| 清空第 N 行 | `16 0A <行> <0>` | 行号高位字节固定 0 |
+
+编码方式与其它字段一致：每个字节拆成 `b & 0x7f` 与 `(b >> 7) & 0x7f` 两个字节。
+注意 **`16` 和 `09`/`0A` 这两个头字节不参与编码**，只编码 `行号/长度/文本`。
+
+```js
+const enc7 = bytes => bytes.flatMap(b => [b & 0x7f, (b >> 7) & 0x7f]);
+function oledLineFrame(line, text) {
+  const b = [...new TextEncoder().encode(text)];
+  const head = [line, (b.length >> 8) & 0xff, b.length & 0xff, ...b];
+  return [0xF0, 0x0D, 0x16, 0x09, ...enc7(head), 0xF7];
+}
+```
+
+已验证的用法（只写两行、放在第 3/4 行，不随数据刷新，不占上报带宽）：
+
+```
+（第 1、2 行留空）
+FirmataExpress
+版本 2.9
+```
+
+让使用者一眼看出板子里装的是哪个固件、什么版本。版本用 `F0 79 F7` 查询。
+
+> 限流：整屏刷新别超过 5 次/秒，每次 `清行 + 写字` 是两条命令，过频会挤占传感器上报带宽。
+> 固件版本用 `F0 79 F7` 查询，应答 `F0 79 <major> <minor> F7`。
 
 ## 3. 烧录镜像（esptool，浏览器内同样适用）
 

@@ -1,125 +1,193 @@
 ---
 name: board-web
-description: 用掌控板（mPython 2.0）通过浏览器 Web Serial 实时驱动网页元素——网页直接读板载光线/声音/加速度/触摸/按键，板子反过来控制页面里的 3D 模型、图表、动画。包含固件烧录、协议解析、DTR 复位坑、file:// 限制的已验证解法。
-whenToUse: 当需求是“用掌控板控制网页”“把板子数据实时显示到网页”“网页显示虚拟掌控板/3D 姿态”“做一个数字化科学实验网页”时使用。也适用于排查掌控板在浏览器里连上却收不到数据的问题。
+description: 用掌控板 2.0（ESP32 + pinpong 固件）通过浏览器 Web Serial 实时驱动网页元素——网页直接读板载光线/声音/加速度/触摸/按键，板子反过来控制页面里的 3D 模型、图表、动画。核心组件 BoardLink 封装了连接、固件检测、写入询问与断线重连，另含协议字段表、浏览器烧录方案与离线验证方法。
+whenToUse: 当需求是“用掌控板 2.0 控制网页”“把板子数据实时显示到网页”“网页显示虚拟掌控板/3D 姿态”“做一个数字化科学实验网页”时使用。也适用于排查掌控板在浏览器里连上却收不到数据、或网页写入固件失败的问题。
 metadata:
-  version: 1.0.0
+  version: 2.2.0
   updated: 2026-12-04
-  verified-on: 掌控板 2.0（ESP32-D0WDQ6 / CP2104 / 8MB Flash）
+  verified-on: 掌控板 2.0（ESP32-D0WDQ6 / CP2104 与 CH9102 / 8MB Flash）
+  supported: 仅掌控板 2.0（pinpong 固件 FirmataExpress 2.x）
+  not-supported: 掌控板 3.0（ESP32-S3 + MicroPython，协议不同）
   requires: 桌面版 Chrome 或 Edge（Web Serial）
 ---
 
-# 掌控板互动网页
+# 掌控板互动网页（仅限 掌控板 2.0）
 
-**核心结论：不需要任何本地服务器。** 一个静态 HTML + 三个资源文件，双击用 Chrome/Edge 打开就能连板子、读数据、甚至烧固件。
+> ## ⚠️ 兼容性边界（先读这一段）
+>
+> **本技能只适用于掌控板 2.0**（经典 ESP32 + pinpong 固件 `FirmataExpress 2.x`）。
+>
+> **掌控板 3.0 不兼容。** 实测 3.0 是 **ESP32-S3 + MicroPython 1.24.1**
+> （`machine='labplus_Ledong_v2 with ESP32S3'`，USB 显示为 `USB JTAG/serial debug unit`，
+> 端口形如 `/dev/cu.usbmodem101`，VID `0x303A`）：
+>
+> - 它跑的是 **Python REPL**，二进制 Firmata 命令会被当成代码输入并报 `NameError`
+> - 光线用 `from mpython import *; light.read()`，返回浮点（量级约 0–4095），**没有 `oled` 对象**
+> - pinpong 只提供 HANDPY **2.x** 固件，**没有 3.0（S3）版本**，网页烧录也不适用
+>
+> 因此：**遇到 3.0 应当明确告知用户不支持**，不要尝试兼容或烧录，
+> 否则可能把板子刷成无法启动。页面里也必须标注"仅支持掌控板 2.0"。
 
-本技能记录的是在真实掌控板 2.0 上验证过的做法，直接照做即可，不要重新摸索。
-赶时间就 `cp templates/minimal.html ./index.html`，改成自己要驱动的元素。
+**核心结论：不需要任何本地服务器。** 静态 HTML + 几个 classic script，双击用 Chrome/Edge 打开就能连板子、读数据、写固件。
+
+赶时间就这样起步（**离线烧录用开箱即用，不需要 Python / npm**）：
+
+```bash
+cp ~/.dsh/skills/board-web/templates/{minimal.html,board-link.js,flash.js} ./
+mkdir -p assets && cp ~/.dsh/skills/board-web/assets/*.js assets/
+# minimal.html 改名为 index.html，双击用 Chrome 打开
+```
 
 ## 一、先确认三件事
 
-1. **浏览器**：只有桌面版 Chrome / Edge 有 Web Serial。Safari、Firefox、手机都不行——页面必须检测 `'serial' in navigator` 并给出降级提示（演示数据模式）。
-2. **串口独占**：浏览器占用串口时，mPython、串口助手、Python 的 pyserial 全都连不上。动手前先关掉。
-3. **板子里是什么固件**：需要 pinpong 的 `FirmataExpress.HANDPY.2.9`。若是空板或 mPython 用户程序，串口能开但收不到数据——这时要么用网页直接烧录（见 `references/browser-setup.md`），要么先用 mPython 烧好。
+1. **浏览器**：只有桌面版 Chrome / Edge 有 Web Serial。Safari、Firefox、手机都不行——页面必须检测 `'serial' in navigator` 并降级（演示数据）。
+2. **串口独占**：浏览器占用时，mPython、串口助手、pyserial 全部连不上。
+3. **固件**：需要 pinpong 的 `FirmataExpress.HANDPY.2.9`（2.0 专用）。空板或 mPython 用户程序时，串口能开但收不到数据——由下面这个组件自动处理。
 
-## 二、连接流程（照抄，顺序不能变）
+## 二、核心组件：BoardLink
 
-```js
-const port = await navigator.serial.requestPort({
-  filters: [{ usbVendorId: 0x10C4 }, { usbVendorId: 0x1A86 }, { usbVendorId: 0x0403 }],
-});
-await port.open({ baudRate: 115200 });
-try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch {}
-// ★ 关键：打开串口会拉 DTR 让板子复位重启，必须等它启动
-await sleep(800);
+`templates/board-link.js` 是交互网页的核心。一次 `connect()` 完成
+「选串口 → 等启动 → 开上报 → 读数据 → 查固件版本」，并在读不到数据时
+**自动询问是否写入固件**，写完整好再连回来。
 
-// 先开始读，再发命令，避免漏掉启动期间的数据
-const reader = port.readable.getReader();
-// ...读循环 + 帧解析...
-
-// ★ 关键：命令要反复发，单次发会丢
-const writer = port.writable.getWriter();
-for (let i = 0; i < 8 && !gotData; i++) {
-  await sleep(600);
-  if (i === 0) { await writer.write(new Uint8Array([0xF0, 0x79, 0xF7])); await sleep(150); }
-  await writer.write(new Uint8Array([0xF0, 0x0D, 0x20, 0x01, 0xF7]));  // 开启板载传感器上报
-}
-writer.releaseLock();
+```html
+<!-- assets/ 已预置：esptool-js 与 固件 base64，离线可用 -->
+<script src="assets/vendor.js"></script>
+<script src="assets/firmware.js"></script>
+<script src="flash.js"></script>
+<script src="board-link.js"></script>
 ```
 
-**这条坑我们踩过两次**：不等 800ms、只发一次命令，结果是“串口打开了但 3 秒内一条数据都没有”，误判成固件不对。
+```js
+const link = await BoardLink.connect({
+  onFrame:   f => render(f),                       // 每帧数据
+  onStatus:  (name, info) => setStatus(name, info), // 状态机，见下
+  onLog:     (msg, kind) => log(msg, kind),
+  onVersion: v => showFirmware(v),                 // { name:'FirmataExpress', major, minor, text }
+  // 可选：
+  // confirmFlash: async info => true,   // 自定义确认框；默认 window.confirm
+  // autoPrompt: false,                  // 只检测、不弹窗（自己决定何时烧）
+  // noDataMs: 6000,                     // 判定“读不到数据”的时间
+});
+
+link.disconnect();   // 断开
+link.flash();        // 手动重写固件（会先问一次）
+link.version; link.frames; link.port;
+```
+
+`onFrame` 回调的对象（已解析好，不用再碰字节）：
+
+```
+{ light, percent, mic, gesture,
+  touch: { P, Y, T, H, O, N },
+  buttons: { a, b },
+  ax, ay, az,            // mg
+  brightness, millis }
+```
+
+**状态机**：页面只需按状态切 UI。
+
+| 状态 | 含义 | 页面该做什么 |
+| --- | --- | --- |
+| `connecting` | 正在打开串口、等板子启动 | 显示"连接中" |
+| `ready` | 已收到有效帧 | 开始渲染数据 |
+| `no-data` | 串口开了但 6 秒没帧 | 提示原因（0 字节 / 有字节解析不出） |
+| `flashing` | 正在写入固件，`info.progress` 为进度 | 显示进度条 |
+| `reconnecting` | 写入完成，等待板子重新枚举 | 显示等待 |
+| `error` | 失败，`info.message` 为原因 | 提示重试 |
+
+### 组件内部已经处理掉的四个坑
+
+1. **DTR 复位**：打开串口会让板子复位，必须等到 800ms 后再发命令，并**重试 8 次**——单发一次必丢。
+2. **判定时机**：6 秒无数据才判定固件不可用；一旦收到帧立即取消计时（不要固定等）。
+3. **烧录前释放端口**：`close()` 常因 reader 锁未释放被拒绝，必须
+   `await reader.cancel()` → `await 读循环退出` → **重试 close 直到 `port.readable === null`**，
+   否则 esptool 会报 `The port is already open`。
+4. **烧录后重连**：板子重新枚举需要时间，轮询 `getPorts()` 并重试 3 次。
 
 ## 三、数据从哪来
 
-一条命令开启上报后，固件以 **约 18 帧/秒** 推送 **38 字节** 固定帧：
+一条命令开启上报后，固件以 **约 18 帧/秒** 推送 **38 字节**固定帧：
 
 ```
 F0 0D 0A | ……34 字节…… | F7
 ```
 
-帧内第 20/21 字节就是光照值。**完整字段偏移表见 `references/protocol.md`**，里面有光线、声音、加速度三轴、6 个触摸焊盘、A/B 按键、手势、OLED 亮度、运行时间。
+光照在帧内第 20/21 字节。**完整字段偏移表见 `references/protocol.md`**。
 
-判定要点：
+要点：
 
-- 帧长必须 `=== 38`，且 `f[1] === 0x0D && f[2] === 0x0A`，否则丢弃
+- 帧长必须 `=== 38`，且 `f[1] === 0x0D && f[2] === 0x0A`
 - 数值都是「7 位小端配对」：`(a & 0x7f) | ((b & 0x7f) << 7)`
-- 触摸焊盘**小于 50 视为触摸**（值越小越接近）
-- 加速度单位是 **mg**，平放时 Z 轴约 −1000mg，正好是 1g，可用来验证解析是否正确
+- 触摸焊盘**小于 50 视为触摸**
+- 加速度单位 **mg**，平放时 Z 轴约 −1000mg，正好 1g —— 这是最好用的解析自检
 
 ## 四、页面组织（file:// 也能用）
 
 ```
 网页目录/
-├── index.html          页面结构（classic script，不要用 type="module"）
-├── assets/app.js       串口 + 协议解析 + DOM/SVG 更新
-├── assets/app.css
-├── assets/vendor.js    esptool-js 的 IIFE 包（只有要烧固件才需要）
-└── assets/firmware.js  固件 base64（只有要烧固件才需要）
+├── index.html          classic script，不要用 type="module"
+├── board-link.js       核心组件
+├── flash.js            烧录模块（可选）
+├── vendor.js           esptool-js 的 IIFE 包（可选）
+├── firmware.js         固件 base64（可选）
+└── app.js / app.css    页面自己的逻辑
 ```
 
-**为什么不用 ES module**：`file://` 下 `<script type="module">` 和 `fetch()` 读本地文件都会被 CORS 拦死；classic script + IIFE 包 + base64 内嵌才是真正“双击即用”。具体打包命令见 `references/browser-setup.md`。
+**为什么不用 ES module**：`file://` 下 `type="module"` 和 `fetch()` 读本地文件都被 CORS 拦死。classic script + IIFE 包 + base64 内嵌才是真正"双击即用"。打包命令见 `references/browser-setup.md`。
 
 ## 五、把数据映射到页面元素
 
-最省事的三条路，按需求选：
-
 | 需求 | 做法 |
 | --- | --- |
-| 数值/图表 | Canvas 手绘折线（无需图表库），每帧 push 数据点，rAF 里重绘 |
-| 状态指示 | 换 SVG 的 `fill`/`opacity`/`transform`，比改 DOM 结构稳 |
-| 3D 效果 | CSS 3D：`perspective` 容器 + `transform-style: preserve-3d`，用加速度算 `rotateX/rotateY`，视觉厚度用 6 个面拼 |
+| 数值/图表 | Canvas 手绘折线，每帧 push，rAF 重绘 |
+| 状态指示 | 改 SVG 的 `fill`/`opacity`/`transform` |
+| 3D 效果 | CSS 3D：`perspective` 容器 + `preserve-3d`，加速度算 `rotateX/rotateY` |
 
-**加速度 → 姿态角**（已验证可用）：
+**加速度 → 姿态角**（已验证）：
 
 ```js
 const tX = Math.asin(clamp(-ay / 1000, -1, 1)) * 180 / Math.PI;  // 前后倾
 const tY = Math.asin(clamp(ax / 1000, -1, 1)) * 180 / Math.PI;   // 左右倾
-// 低通平滑后再写进 transform，避免抖动：angle += (target - angle) * 0.18
+// 低通平滑：angle += (target - angle) * 0.18
 ```
 
-## 六、直接复制模板开工
+**屏幕显示固件信息**（第 3/4 行，不占上报带宽）：见 `references/protocol.md` 的 OLED 一节。
 
-`templates/minimal.html` 是**单文件最小模板**（约 260 行，无依赖）：连板子 → 读全部字段 →
-数值面板 + CSS 3D 倾斜 + 演示自测。三个关键段落（连接时序、帧解析、演示）已验证可直接复用。
+## 六、自动检测与烧录的边界
 
-```bash
-cp ~/.dsh/skills/board-web/templates/minimal.html ./index.html
-```
-
-改法见 `templates/README.md`：替换 `.stage` 的 3D 部分、`.card` 的数值区，并在
-`handleFrame()` 里把赋值换成你要驱动的元素。先点「演示数据」确认界面没改坏，再连真机。
-
-更完整的成品参考（双样式 3D 虚拟掌控板 + 网页烧固件）在本机：
-`/Users/xiezuoru/Documents/dsh/web_app/`。
+- 只在「串口打开、但读不到帧」时提议，**不是一打开页面就烧**
+- 必须用户确认，UI 写明"会覆盖板内现有程序"
+- 烧录前必须真正释放端口（组件已处理）
+- 没有 `flash.js` 时组件仍可工作：只提示"缺少烧录资源"，不影响读数据
 
 ## 七、没有硬件也要能验证
 
-写代码阶段别干等硬件。在浏览器控制台注入一个假串口，回放合成帧，就能验证解码、图表、3D 姿态全链路。注入脚本见 `references/verification.md`。
+写代码阶段别干等硬件：注入假串口回放合成帧，验证解码、图表、3D、以及"无数据→询问"的整条链路。
+注入脚本见 `references/verification.md`。
+
+完整成品参考（双样式 3D 虚拟掌控板 + 网页烧固件）：`/Users/xiezuoru/Documents/dsh/web_app/`。
 
 ## 八、交付前自查
 
-- [ ] 无数据时 6 秒后给出**可操作**的提示（0 字节 / 有字节解析不出，要区分开）
+- [ ] 无数据时 6 秒后给出**可操作**的提示（0 字节 / 有字节解析不出，要区分）
 - [ ] `'serial' in navigator` 为 false 时不禁用整页，仍能演示
-- [ ] 断开/关闭页面时释放 reader 与 port，否则下次连不上
-- [ ] 烧录前必须**二次确认**并提示会覆盖板内程序
-- [ ] 关键数值（光照 0–4095、加速度 mg、触摸 <50）在页面或文档里标注量纲
+- [ ] 断开/关页面时释放 reader 与 port（`bridgeLink.disconnect()` 已处理）
+- [ ] 烧录前二次确认；先检测再提议，不要自动开烧
+- [ ] 关键数值标注量纲（光照 0–4095、加速度 mg、触摸 <50）
+- [ ] 页面挂上 `window.addEventListener('error', …)`，否则事件里的异常会静默消失
+
+## 参考文件
+
+| 文件 | 内容 |
+| --- | --- |
+| `templates/board-link.js` | **核心组件**：连接 + 固件检测 + 询问写入 + 重连 + 帧解析 |
+| `templates/flash.js` | 烧录模块：`BoardFlash.probe()` / `.flash()` |
+| `templates/minimal.html` | 用核心组件写成的最小页面（可直接改） |
+| `templates/README.md` | 模板改法、可替换点、常见改造方向 |
+| `assets/vendor.js` | 预置的 esptool-js（512 KB），离线烧录用 |
+| `assets/firmware.js` | 预置的 pinpong 2.9 固件 base64（435 KB），离线烧录用 |
+| `tools/prepare-flash-assets.sh` | 需要升级固件时才用：重新生成上面两个文件 |
+| `references/protocol.md` | 38 字节帧字段表、手势码、OLED 指令、烧录地址 |
+| `references/browser-setup.md` | 打包 esptool-js、内嵌固件、file:// 限制、端口释放 |
+| `references/verification.md` | 假串口注入、界面静默失败排查、真机排查顺序 |

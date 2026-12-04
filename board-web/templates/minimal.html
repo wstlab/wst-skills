@@ -3,21 +3,20 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>掌控板互动网页 · 最小模板</title>
+<title>掌控板互动网页 · 模板</title>
 <!--
-  最小可用模板：单文件、无依赖、file:// 双击即可用。
-  能做的事：连掌控板 → 读光线/声音/加速度/按键/触摸 → 显示数值 + 3D 倾斜。
-  改法：替换 <body> 里的展示部分，handleFrame() 里换你要驱动的 DOM 节点。
+  模板的核心是 board-link.js：连接、自动判断固件、询问是否写入、写完重连，全在组件里。
+  页面只负责三件事：接收 onFrame 更新界面、把 onStatus 显示成状态、把 onLog 打到日志。
 -->
 <style>
-  :root { --ink:#1c2430; --muted:#6b7684; --line:#e4e8ee; --accent:#f5a623; }
+  :root { --ink:#1c2430; --muted:#6b7684; --line:#e4e8ee; --accent:#f5a623; --ok:#2fb67c; --bad:#e2564a; }
   * { box-sizing: border-box; }
   body { margin:0; padding:24px; background:#f6f7f9; color:var(--ink);
          font:14px/1.55 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; }
   header { display:flex; align-items:baseline; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
   h1 { font-size:19px; margin:0; }
   .muted { color:var(--muted); font-size:13px; }
-  #status { margin-left:auto; font-size:13px; color:var(--muted); }
+  #state { margin-left:auto; font-size:13px; font-weight:600; color:var(--muted); }
   .toolbar { display:flex; gap:10px; margin-bottom:16px; }
   button { font:inherit; font-size:13px; padding:8px 15px; border-radius:9px;
            border:1px solid var(--line); background:#fff; cursor:pointer; }
@@ -31,7 +30,6 @@
   .kv:first-child { border-top:none; }
   .kv b { font-variant-numeric:tabular-nums; }
 
-  /* 3D：容器给透视，板子保留 3D，用加速度驱动 rotateX / rotateY */
   .stage { display:flex; align-items:center; justify-content:center; min-height:300px;
            background:radial-gradient(400px 260px at 50% 40%, #eef4fb, #f7f9fc);
            border:1px solid var(--line); border-radius:14px; perspective:900px; }
@@ -43,27 +41,28 @@
             color:#dbeafe; font:12px/1.5 ui-monospace,Menlo,monospace; padding:10px; }
 
   #log { margin-top:14px; background:#1c2430; color:#cfd8e3; border-radius:10px;
-         padding:12px; height:110px; overflow-y:auto; font:12px/1.7 ui-monospace,Menlo,monospace; }
+         padding:12px; height:130px; overflow-y:auto; font:12px/1.7 ui-monospace,Menlo,monospace; }
   #log .err { color:#ff9a8f; } #log .ok { color:#7fe0b0; } #log .warn { color:#ffcc7a; }
 </style>
 </head>
 <body>
   <header>
-    <h1>掌控板互动网页 · 最小模板</h1>
-    <span class="muted">Web Serial 直连 · 无需服务器</span>
-    <span id="status">未连接</span>
+    <h1>掌控板互动网页 · 模板</h1>
+    <span class="muted">核心组件：BoardLink · 仅支持掌控板 2.0</span>
+    <span id="state">未连接</span>
   </header>
 
   <div class="toolbar">
     <button id="btnConnect" class="primary">连接掌控板</button>
-    <button id="btnDemo">演示数据</button>
+    <button id="btnDisconnect" disabled>断开</button>
+    <button id="btnFlash" disabled>写入固件</button>
   </div>
 
   <div class="layout">
     <div class="stage">
       <div class="board" id="board">
         <div class="screen">
-          <div id="scr1">正在检测光线数据</div>
+          <div id="scr1">等待连接</div>
           <div id="scr2">光照 --</div>
           <div id="scr3">--</div>
         </div>
@@ -76,27 +75,32 @@
       <div class="kv"><span>加速度 X/Y/Z（mg）</span><b id="vAcc">--</b></div>
       <div class="kv"><span>合加速度</span><b id="vMag">--</b></div>
       <div class="kv"><span>按键 A / B</span><b id="vBtn">--</b></div>
-      <div class="kv"><span>手势</span><b id="vGesture">--</b></div>
       <div class="kv"><span>触摸（&lt;50 为触摸）</span><b id="vTouch">--</b></div>
+      <div class="kv"><span>固件</span><b id="vFw">--</b></div>
       <div class="kv"><span>帧率</span><b id="vFps">--</b></div>
     </div>
   </div>
 
   <div id="log"></div>
 
+<!-- 核心组件 + 离线烧录资源（assets/ 已随技能预置，无需安装 Python 或 npm） -->
+<script src="assets/vendor.js"></script>
+<script src="assets/firmware.js"></script>
+<script src="flash.js"></script>
+<script src="board-link.js"></script>
 <script>
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const STATE_TEXT = {
+    idle: '未连接', connecting: '连接中…', ready: '实时数据',
+    'no-data': '已连接，但没有数据', flashing: '正在写入固件', reconnecting: '重连中…', error: '出错',
+  };
 
-  // 协议常量（详见 references/protocol.md）
-  const CMD_ENABLE = [0xF0, 0x0D, 0x20, 0x01, 0xF7];  // 开启板载传感器上报
-  const CMD_QUERY  = [0xF0, 0x79, 0xF7];              // 查询固件版本
-  const TOUCH_KEYS = ['P', 'Y', 'T', 'H', 'O', 'N'];
-  const GESTURE = { 0:'无',1:'朝上',2:'朝下',3:'向左',4:'向右',5:'正面朝上',
-                    6:'正面朝下',7:'失重',8:'3g',9:'6g',10:'8g',11:'摇晃' };
+  let link = null;
+  let angleX = 0, angleY = 0, targetX = 0, targetY = 0;
+  const frameTimes = [];
 
   function log(msg, kind = '') {
     const d = document.createElement('div');
@@ -105,155 +109,73 @@
     $('log').appendChild(d);
     $('log').scrollTop = $('log').scrollHeight;
   }
-  const setStatus = t => { $('status').textContent = t; };
 
-  // ---------- 帧解析：这里改造成你要驱动的元素 ----------
-  const state = { frames: [], angleX: 0, angleY: 0, targetX: 0, targetY: 0, gotData: false };
+  function setState(name, info = {}) {
+    const text = STATE_TEXT[name] || name;
+    $('state').textContent = name === 'flashing' && info.progress != null
+      ? `${text} ${info.progress}%` : text;
+    $('state').style.color = name === 'ready' ? '#2fb67c' : name === 'error' ? '#e2564a' : '#6b7684';
+  }
 
-  function handleFrame(f) {
-    // f 是完整 38 字节帧：f[0]=F0 f[1]=0D f[2]=0A ... f[37]=F7
-    const d = i => f[2 + i];                                  // 以子消息为基准
-    const u7 = i => (d(i) & 0x7f) | ((d(i + 1) & 0x7f) << 7); // 7 位小端配对
-    const s7 = (sign, i) => (d(sign) ? -1 : 1) * u7(i);
-
-    const btnA = d(1), btnB = d(2);
-    const touch = TOUCH_KEYS.map((k, i) => [k, u7(3 + i * 2)]);   // P..N
-    const gesture = d(15);
-    const mic = u7(16);
-    const light = u7(18);                                        // 0-4095
-    const ax = s7(20, 21), ay = s7(23, 24), az = s7(26, 27);     // mg
-    const millis = (d(30) & 0x7f) | ((d(31) & 0x7f) << 7) | ((d(32) & 0x7f) << 14)
-                 | ((d(33) & 0x7f) << 21) | ((d(34) & 0x7f) << 28);
-
-    if (!state.gotData) { state.gotData = true; setStatus('实时数据'); log('收到掌控板数据', 'ok'); }
-
-    // 帧率
+  // ---- 每一帧：这里换成你要驱动的元素 ----
+  function onFrame(f) {
     const now = performance.now();
-    state.frames.push(now);
-    while (state.frames.length && now - state.frames[0] > 1000) state.frames.shift();
+    frameTimes.push(now);
+    while (frameTimes.length && now - frameTimes[0] > 1000) frameTimes.shift();
 
-    // ---- 更新界面：换成你自己的元素 ----
-    const pct = light * 100 / 4095;
-    $('vLight').textContent = `${light}（${pct.toFixed(1)}%）`;
-    $('vMic').textContent = mic;
-    $('vAcc').textContent = `${ax} / ${ay} / ${az}`;
-    $('vMag').textContent = Math.round(Math.hypot(ax, ay, az)) + ' mg';
-    $('vBtn').textContent = `${btnA ? '按下' : '松开'} / ${btnB ? '按下' : '松开'}`;
-    $('vGesture').textContent = GESTURE[gesture] || gesture;
-    const touched = touch.filter(([, v]) => v < 50).map(([k]) => k);
+    $('vLight').textContent = `${f.light}（${f.percent}%）`;
+    $('vMic').textContent = f.mic;
+    $('vAcc').textContent = `${f.ax} / ${f.ay} / ${f.az}`;
+    $('vMag').textContent = Math.round(Math.hypot(f.ax, f.ay, f.az)) + ' mg';
+    $('vBtn').textContent = `${f.buttons.a ? '按下' : '松开'} / ${f.buttons.b ? '按下' : '松开'}`;
+    const touched = Object.entries(f.touch).filter(([, v]) => v < 50).map(([k]) => k);
     $('vTouch').textContent = touched.length ? touched.join(' ') : '无';
-    $('vFps').textContent = state.frames.length + ' 帧/秒';
+    $('vFps').textContent = frameTimes.length + ' 帧/秒';
 
-    $('scr2').textContent = `光照 ${light}`;
-    $('scr3').textContent = `${pct.toFixed(1)}%  ${GESTURE[gesture] || ''}`;
+    $('scr2').textContent = `光照 ${f.light}`;
+    $('scr3').textContent = `${f.percent}%`;
 
-    // 加速度 → 姿态角（静止时 az≈-1000）
-    state.targetX = clamp(Math.asin(clamp(-ay / 1000, -1, 1)) * 180 / Math.PI, -70, 70);
-    state.targetY = clamp(Math.asin(clamp(ax / 1000, -1, 1)) * 180 / Math.PI, -70, 70);
-    $('board').style.borderColor = btnA ? '#3b82f6' : '#2f3f52';
+    // 加速度 → 姿态
+    targetX = clamp(Math.asin(clamp(-f.ay / 1000, -1, 1)) * 180 / Math.PI, -70, 70);
+    targetY = clamp(Math.asin(clamp(f.ax / 1000, -1, 1)) * 180 / Math.PI, -70, 70);
+    $('board').style.borderColor = f.buttons.a ? '#3b82f6' : '#2f3f52';
   }
 
   (function render() {
-    state.angleX += (state.targetX - state.angleX) * 0.18;
-    state.angleY += (state.targetY - state.angleY) * 0.18;
-    $('board').style.transform =
-      `rotateX(${state.angleX.toFixed(1)}deg) rotateY(${state.angleY.toFixed(1)}deg)`;
+    angleX += (targetX - angleX) * 0.18;
+    angleY += (targetY - angleY) * 0.18;
+    $('board').style.transform = `rotateX(${angleX.toFixed(1)}deg) rotateY(${angleY.toFixed(1)}deg)`;
     requestAnimationFrame(render);
   })();
 
-  // ---------- 串口：照抄这段，顺序不能变 ----------
-  async function connect() {
-    if (!('serial' in navigator)) {
-      log('当前浏览器不支持 Web Serial，请用桌面版 Chrome / Edge', 'err');
-      return;
-    }
+  // ---- 连接：固件检测与写入询问由组件负责 ----
+  $('btnConnect').addEventListener('click', async () => {
     $('btnConnect').disabled = true;
-    let port;
     try {
-      const granted = await navigator.serial.getPorts();
-      port = granted.length === 1 ? granted[0] : await navigator.serial.requestPort({
-        filters: [{ usbVendorId: 0x10C4 }, { usbVendorId: 0x1A86 }, { usbVendorId: 0x0403 }],
+      link = await BoardLink.connect({
+        onFrame,
+        onLog: log,
+        onStatus: setState,
+        onVersion: v => { $('vFw').textContent = `${v.name} ${v.text}`; },
       });
-      await port.open({ baudRate: 115200 });
-      try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch {}
-      log('串口已打开（115200）');
+      $('btnDisconnect').disabled = false;
+      $('btnFlash').disabled = false;
     } catch (e) {
-      log('打开串口失败：' + (e.message || e), 'err');
+      log('连接失败：' + (e.message || e), 'err');
       $('btnConnect').disabled = false;
-      return;
     }
+  });
 
-    setStatus('等待板子启动…');
-    state.gotData = false;
+  $('btnDisconnect').addEventListener('click', async () => {
+    await link?.disconnect(false);
+    $('btnConnect').disabled = false;
+    $('btnDisconnect').disabled = true;
+    $('btnFlash').disabled = true;
+  });
 
-    // 先开始读，再发命令
-    let buf = [];
-    const reader = port.readable.getReader();
-    (async () => {
-      try {
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          for (const b of value) {
-            buf.push(b);
-            if (b === 0xF7) {
-              const f = buf; buf = [];
-              if (f.length === 38 && f[0] === 0xF0 && f[1] === 0x0D && f[2] === 0x0A) {
-                handleFrame(Uint8Array.from(f));
-              }
-            } else if (buf.length > 400) buf = [];
-          }
-        }
-      } catch (e) { log('读取中断：' + (e.message || e), 'warn'); }
-    })();
+  $('btnFlash').addEventListener('click', () => link?.flash());
 
-    // ★ 打开串口会拉 DTR 让板子复位：等 800ms，并反复发命令直到有数据
-    const writer = port.writable.getWriter();
-    try {
-      for (let i = 0; i < 8 && !state.gotData; i++) {
-        await sleep(i === 0 ? 800 : 600);
-        if (state.gotData) break;
-        if (i === 0) { await writer.write(new Uint8Array(CMD_QUERY)); await sleep(150); }
-        await writer.write(new Uint8Array(CMD_ENABLE));
-      }
-    } finally { try { writer.releaseLock(); } catch {} }
-
-    setTimeout(() => {
-      if (state.gotData) return;
-      setStatus('没有收到数据');
-      log('6 秒没数据：板子里可能不是 pinpong 固件（例如 mPython 程序）', 'warn');
-    }, 6000);
-  }
-
-  // ---------- 演示：用合成帧走同一条解析路径，无硬件也能自测 ----------
-  function demo() {
-    log('演示模式：合成帧，仅测试界面与解析');
-    let light = 1200, t = 0;
-    $('btnDemo').disabled = true;
-    setInterval(() => {
-      t += 0.2;
-      const ax = Math.round(600 * Math.sin(t)), ay = Math.round(500 * Math.cos(t * 0.8));
-      const az = Math.round(-Math.sqrt(Math.max(1e5, 1e6 - ax * ax - ay * ay)));
-      const d = new Array(36).fill(0);
-      d[0] = 0x0A;
-      TOUCH_KEYS.forEach((k, i) => { const v = 80 + i * 3; d[3 + i * 2] = v & 0x7f; d[4 + i * 2] = (v >> 7) & 0x7f; });
-      d[15] = 1;
-      light = 200 + Math.round(1800 + 1500 * Math.sin(t));
-      d[18] = light & 0x7f; d[19] = (light >> 7) & 0x7f;
-      d[20] = ax < 0 ? 1 : 0; d[21] = Math.abs(ax) & 0x7f; d[22] = (Math.abs(ax) >> 7) & 0x7f;
-      d[23] = ay < 0 ? 1 : 0; d[24] = Math.abs(ay) & 0x7f; d[25] = (Math.abs(ay) >> 7) & 0x7f;
-      d[26] = 1; d[27] = Math.abs(az) & 0x7f; d[28] = (Math.abs(az) >> 7) & 0x7f;
-      handleFrame(Uint8Array.from([0xF0, 0x0D, ...d, 0xF7]));
-    }, 55);   // ≈18 帧/秒，与固件一致
-  }
-
-  $('btnConnect').addEventListener('click', connect);
-  $('btnDemo').addEventListener('click', demo);
-  if (!('serial' in navigator)) {
-    $('btnConnect').disabled = true;
-    log('此浏览器不支持 Web Serial，可用「演示数据」查看效果', 'warn');
-  }
-  log('模板就绪：连接掌控板或点演示数据');
+  log('模板就绪：点“连接掌控板”，固件问题会自动询问');
 })();
 </script>
 </body>

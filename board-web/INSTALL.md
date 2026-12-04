@@ -1,5 +1,11 @@
 # 安装 board-web 技能
 
+> **兼容性：仅支持掌控板 2.0**（ESP32 + pinpong 固件）。
+> 掌控板 3.0 是 ESP32-S3 + MicroPython，协议不同，本技能不适用。
+>
+> **离线可用**：`assets/` 已预置 esptool 与固件，使用者**无需安装 Python、pinpong 或 npm**
+> 即可在网页里写入固件。
+
 一个用来做「掌控板控制网页」的技能包：网页通过浏览器 Web Serial 直连掌控板，
 读取光线/声音/加速度/触摸/按键，并能反过来驱动页面里的 3D 模型、图表、动画。
 
@@ -57,15 +63,23 @@ unzip board-web-skill.zip -d .dsh/skills/
 board-web/
 ├── SKILL.md                    主文件：连接时序、字段说明、页面组织、自查清单
 ├── INSTALL.md                  本文件
+├── assets/
+│   ├── vendor.js               esptool-js IIFE 包（512 KB，离线烧录）
+│   └── firmware.js             pinpong 2.9 固件 base64（435 KB，离线烧录）
 ├── templates/
-│   ├── minimal.html            单文件最小模板（连接 + 解析 + 3D + 演示自测）
+│   ├── board-link.js           ★ 核心组件：连接 + 固件检测 + 询问写入 + 重连
+│   ├── flash.js                烧录模块（BoardFlash.probe / .flash）
+│   ├── minimal.html            用核心组件写成的最小页面
 │   └── README.md               模板改法
 └── references/
     ├── protocol.md             38 字节帧完整字段表、手势码、烧录地址
     ├── browser-setup.md        打包 esptool-js、内嵌固件、file:// 限制
     └── verification.md         假串口注入、真机排查顺序
+└── tools/
+    └── prepare-flash-assets.sh 一键生成 vendor.js + firmware.js（网页烧录用）
 ```
 
 ## 版本
 
-`1.0.0`，在掌控板 2.0（ESP32-D0WDQ6 / CP2104 / 8MB Flash）上实测验证。
+`2.2.0`（预置 `assets/`，离线烧录开箱即用，无需 Python/npm），
+在掌控板 2.0（ESP32-D0WDQ6 / CP2104 / 8MB Flash）上实测验证。

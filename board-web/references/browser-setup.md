@@ -78,7 +78,18 @@ await loader.after('hard_reset');
 await transport.disconnect();
 ```
 
-**烧录前**：必须关闭正在读数据的串口（reader/port），否则 `Transport` 打不开；
+**烧录前**：必须**真正关闭**正在读数据的串口，否则 esptool 会报 `The port is already open`。
+关闭要按这个顺序，`close()` 失败必须重试（它常因 reader 锁未释放而被拒绝）：
+
+```js
+await reader.cancel();                                // 先让读循环退出
+await Promise.race([readLoop, sleep(1500)]);          // 等 finally 里的 releaseLock 执行完
+for (let i = 0; i < 12 && (port.readable || port.writable); i++) {
+  try { await port.close(); } catch {}
+  await sleep(200);
+}
+// 到这里 port.readable === null 才算关干净
+```
 **烧录后**：板子重新枚举，用 `navigator.serial.getPorts()` 拿回端口再重新连接。
 
 **安全红线**：只有用户明确确认后才烧录，且必须在 UI 里写清“会覆盖板内现有程序”。

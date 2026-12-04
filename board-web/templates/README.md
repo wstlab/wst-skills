@@ -4,28 +4,29 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `minimal.html` | **单文件最小模板**（无依赖，双击即用）：连板子 → 读全部字段 → 数值面板 + 3D 倾斜 |
+| `board-link.js` | **核心组件**：连接、固件检测、询问写入、重连、帧解析 |
+| `flash.js` | 烧录模块（`BoardFlash.probe/flash`），被 board-link 调用 |
+| `minimal.html` | 用核心组件写成的最小页面，直接改这个 |
 
-约 260 行，其中「连接时序」「帧解析」「演示自测」三段可以直接照抄。
+## 最快起步（离线烧录开箱可用）
 
-## 怎么用
+```bash
+cp board-link.js flash.js minimal.html ./    # minimal.html 改名为 index.html
+mkdir -p assets && cp ../assets/*.js assets/ # esptool + 固件，已预置在技能里
+```
 
-1. 复制 `minimal.html` 到你的项目目录，改文件名（如 `index.html`）
-2. 改 `<body>` 里的展示部分，把它换成你要驱动的元素
-3. 在 `handleFrame()` 里，把 `$('vLight')` 这类赋值换成你元素的更新逻辑
-4. 双击打开（Chrome / Edge），点「连接掌控板」
+**不需要安装 Python 或 npm** —— `assets/vendor.js`（esptool）和 `assets/firmware.js`（固件）已随技能打包。
 
-先点「演示数据」验证你的界面改造没写坏——演示走的是**同一条解析路径**，只是数据是合成的。
+页面里的核心代码只有一段：
 
-## 需要网页烧固件时
-
-模板默认不带烧录功能（省掉 900KB 资源）。要加的话按 `references/browser-setup.md`：
-
-1. 打 `vendor.js`（esptool-js 的 IIFE 包）
-2. 生成 `firmware.js`（4 个镜像 base64）
-3. 页面按顺序引入三个 classic script，并参考 `references/browser-setup.md` 的烧录流程
-
-注意：一旦引入外部 `.js` 文件，就必须保持 **classic script**，不能用 `type="module"`，否则 `file://` 下会被 CORS 拦。
+```js
+const link = await BoardLink.connect({
+  onFrame: f => render(f),
+  onStatus: (name, info) => setStatus(name, info),
+  onLog: (msg, kind) => log(msg, kind),
+  onVersion: v => showFirmware(v),
+});
+```
 
 ## 三个可替换点
 
@@ -33,11 +34,25 @@
 | --- | --- | --- |
 | `.stage` / `.board` | 一块 CSS 3D 卡片 | 你的 3D 模型、示意图、虚拟设备 |
 | `.card` 里的 `.kv` | 8 行数值 | 你的仪表盘、进度条、状态灯 |
-| 底部 `#log` | 运行日志 | 保留，排查问题非常有用 |
+| `onFrame(f)` 里的赋值 | 更新这些元素 | 你要驱动的任何元素 |
+
+`f` 里已经有：`light percent mic gesture touch{P..N} buttons{a,b} ax ay az brightness millis`。
+
+## 网页烧固件
+
+`assets/` 里已有现成资源，页面按顺序引入即可：
+
+```
+vendor.js → firmware.js → flash.js → board-link.js
+```
+
+组件会自动做"检测不到就去问、问完就烧、烧完重连"，页面不用写这段逻辑。
+
+只有想**更新固件版本**时才需要跑 `tools/prepare-flash-assets.sh`（那需要本机有 pinpong + npm）。
 
 ## 常见改造方向
 
-- **控制页面动画**：把 `light` 映射到 `opacity` / 渐变角度 / 粒子数量
-- **虚拟仪表**：SVG 指针用 `transform: rotate(${pct * 1.8 - 90}deg)`
-- **多传感器实验**：加速度做波形、声音做频谱条
-- **游戏输入**：按键 A/B 当动作键，触摸焊盘当方向键，3D 倾斜控制平衡球
+- **控制动画**：`f.percent` 映射到透明度/渐变/粒子数
+- **虚拟仪表**：SVG 指针 `transform: rotate(${f.percent * 1.8 - 90}deg)`
+- **游戏输入**：A/B 当动作键，触摸焊盘当方向键，倾斜控制平衡
+- **多传感器实验**：加速度做波形、声音做频谱
