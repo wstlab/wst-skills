@@ -8,22 +8,23 @@
 
 ## 技能列表
 
-### 1. board-web-skill
+### 1. handpy-web-skill
 
-**版本：** v1.1.2 &nbsp;|&nbsp; **更新日期：** 2026-12-04
+**版本：** v1.2.0 &nbsp;|&nbsp; **更新日期：** 2026-12-06
 
-用掌控板（支持掌控板 1.0、2.0 和 3.0）通过浏览器 Web Serial 实时驱动网页元素——网页直接读板载光线/声音/加速度/触摸/按键，板子反过来控制页面里的 3D 模型、图表、动画。包含协议解析、DTR 复位坑、file:// 限制的已验证解法。掌控板只需要下载官方固件即可。
+这是一个软硬结合的交互网页制作技能，为掌控板（handpy）设计，提供了掌控板和网页交互的编程模板，支持掌控板 1.0、2.0 和 3.0。建议使用掌控板的官方固件（[在线刷固件地址](https://online.mpython.cn/)），同时支持 pinpong 库固件，即 FirmataExpress。插入掌控板后，选择串口即可自动识别。
 
 - **适用浏览器：** 桌面版 Chrome 或 Edge（Web Serial）
-- **支持硬件：** 掌控板 1.x / 2.x / 3.0
-- **固件要求：** 原厂 mPython 或旧版 FirmataExpress
+- **支持硬件：** 掌控板 1.0 / 2.0 / 3.0
+- **固件要求：** 官方 mPython 固件（推荐）或 pinpong 的 FirmataExpress
 - **触发方式：** 「用掌控板做一个能控制网页 3D 模型的页面」
+- **相关作品和插件支持：** <https://github.com/vvplan/> · <https://aim.quickform.cc/>
 
 **包含文件：**
 
 ```
-board-web/
-├── SKILL.md                    主文件：连接时序、字段说明、页面组织
+handpy-web/
+├── SKILL.md                    主文件：功能简介、连接时序、字段说明、页面组织
 ├── INSTALL.md                  安装说明
 ├── templates/
 │   ├── board-serial.js         核心组件：协议与采样
@@ -120,8 +121,8 @@ python3 scripts/wxchannels_dl.py "https://weixin.qq.com/sph/AF4S5859Dg" --out /w
 **用户级安装（推荐）：**
 
 ```bash
-# board-web-skill
-unzip board-web-skill.zip -d ~/.dsh/skills/
+# handpy-web-skill
+unzip handpy-web-skill.zip -d ~/.dsh/skills/
 
 # handpy-firmata-web
 unzip handpy-firmata-web.zip -d ~/.dsh/skills/
@@ -146,7 +147,7 @@ unzip <技能包>.zip -d .agents/skills/
 
 | 技能包 | 文件 | 大小 |
 |--------|------|------|
-| board-web-skill | [board-web-skill.zip](./board-web-skill.zip) | ~19 KB |
+| handpy-web-skill | [handpy-web-skill.zip](./handpy-web-skill.zip) | ~20 KB |
 | handpy-firmata-web | [handpy-firmata-web.zip](./handpy-firmata-web.zip) | ~390 KB |
 | 视频号文件下载-skill | [视频号文件下载-skill.zip](./视频号文件下载-skill.zip) | ~11 KB |
 

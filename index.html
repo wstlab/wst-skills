@@ -407,32 +407,33 @@
 
             <div class="cards">
 
-                <!-- Card 1: board-web-skill -->
+                <!-- Card 1: handpy-web-skill -->
                 <div class="card">
                     <div class="card-header">
                         <div class="card-badge">推荐</div>
                         <div class="card-icon blue">🔌</div>
-                        <h3>board-web-skill</h3>
-                        <div class="version">v1.1.2 · 2026-12-04</div>
+                        <h3>handpy-web-skill</h3>
+                        <div class="version">v1.2.0 · 2026-12-06</div>
                     </div>
                     <div class="card-body">
                         <p class="card-desc">
-                            用掌控板通过浏览器 Web Serial 实时驱动网页元素——读取板载光线/声音/加速度/触摸/按键，驱动页面里的 3D 模型、图表、动画。支持掌控板 1.0/2.0/3.0。
+                            这是一个软硬结合的交互网页制作技能，为掌控板（handpy）设计，提供掌控板和网页交互的编程模板，支持掌控板 1.0、2.0 和 3.0。建议使用掌控板的官方固件（<a href="https://online.mpython.cn/" target="_blank" rel="noopener noreferrer">在线刷固件</a>），同时支持 pinpong 库固件，即 FirmataExpress。插入掌控板后，选择串口即可自动识别。
                         </p>
                         <div class="tags">
                             <span class="tag">Chrome / Edge</span>
                             <span class="tag">Web Serial</span>
-                            <span class="tag highlight">掌控板 1.x/2.x/3.0</span>
+                            <span class="tag highlight">掌控板 1.0 / 2.0 / 3.0</span>
                             <span class="tag">mPython / Firmata</span>
                         </div>
                         <ul class="features">
-                            <li>自动识别原厂 mPython REPL 或旧版 FirmataExpress</li>
+                            <li>自动识别官方 mPython REPL 或 pinpong 的 FirmataExpress</li>
                             <li>支持 3D 模型姿态控制、实时图表、虚拟掌控板</li>
                             <li>已处理 DTR 复位、file:// 限制等坑点</li>
                             <li>零后端，静态 HTML 双击即用</li>
+                            <li>相关作品和插件支持：<a href="https://github.com/vvplan/" target="_blank" rel="noopener noreferrer">github.com/vvplan</a> · <a href="https://aim.quickform.cc/" target="_blank" rel="noopener noreferrer">aim.quickform.cc</a></li>
                         </ul>
                         <div class="file-list">
-<span class="folder">board-web/</span><br>
+<span class="folder">handpy-web/</span><br>
 ├── SKILL.md &nbsp;&nbsp;<span class="comment"># 主文件</span><br>
 ├── INSTALL.md &nbsp;&nbsp;<span class="comment"># 安装说明</span><br>
 ├── templates/<br>
@@ -446,7 +447,7 @@
                         </div>
                     </div>
                     <div class="card-footer">
-                        <a href="board-web-skill.zip" class="btn btn-primary" download>⬇️ 下载 board-web-skill.zip（19 KB）</a>
+                        <a href="handpy-web-skill.zip" class="btn btn-primary" download>⬇️ 下载 handpy-web-skill.zip（20 KB）</a>
                     </div>
                 </div>
 
@@ -555,7 +556,7 @@
                     <div class="code-block">
                         <button class="copy-btn" onclick="copyCode(this)">复制</button>
 # 解压到用户级技能目录（对所有项目生效）
-unzip board-web-skill.zip -d ~/.dsh/skills/
+unzip handpy-web-skill.zip -d ~/.dsh/skills/
 unzip handpy-firmata-web.zip -d ~/.dsh/skills/
 unzip 视频号文件下载-skill.zip -d ~/.dsh/skills/
 
@@ -567,11 +568,11 @@ unzip 视频号文件下载-skill.zip -d ~/.dsh/skills/
                     <div class="code-block">
                         <button class="copy-btn" onclick="copyCode(this)">复制</button>
 # 在项目目录下解压（仅对当前项目生效）
-unzip board-web-skill.zip -d .dsh/skills/
+unzip handpy-web-skill.zip -d .dsh/skills/
 unzip handpy-firmata-web.zip -d .dsh/skills/
 
 # 或使用 .agents/skills/ 目录（兼容 agents 约定）
-unzip board-web-skill.zip -d .agents/skills/
+unzip handpy-web-skill.zip -d .agents/skills/
                     </div>
                 </div>
             </div>
