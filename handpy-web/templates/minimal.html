@@ -173,8 +173,9 @@
     $('scr3').textContent = gestureText;
 
     const [ax, ay] = accel ?? [0, 0];
-    state.targetX = clamp(Math.asin(clamp(-ay / 1000, -1, 1)) * 180 / Math.PI, -70, 70);
-    state.targetY = clamp(Math.asin(clamp(ax / 1000, -1, 1)) * 180 / Math.PI, -70, 70);
+    // 左右倾读 Y 轴、前后倾读 X 轴（按掌控板实测；如方向相反，改这里的正负号）。
+    state.targetX = clamp(Math.asin(clamp(-ax / 1000, -1, 1)) * 180 / Math.PI, -70, 70);
+    state.targetY = clamp(Math.asin(clamp(-ay / 1000, -1, 1)) * 180 / Math.PI, -70, 70);
     $('board').style.borderColor = buttons?.A ? '#3b82f6' : '#2f3f52';
     window.dispatchEvent(new CustomEvent('handpy-web:sample', { detail: sample }));
   }

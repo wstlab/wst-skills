@@ -100,6 +100,8 @@ print('HANDPY_WEB_READY ' + _hw_name)
             if (!protocol) {
               protocol = 'firmata';
               onProtocol('FirmataExpress');
+              // Also report through onProgress so a page's status text moves on even if it forgets onProtocol.
+              onProgress?.('实时数据 · FirmataExpress');
             }
             onSample(firmataSample(frame));
           }
@@ -187,6 +189,7 @@ print('HANDPY_WEB_READY ' + _hw_name)
         if (!protocol) {
           protocol = 'micropython';
           onProtocol('mPython · ' + board);
+          onProgress?.(`实时数据 · mPython · ${board}`);
         }
         onSample({ ...sample, source: 'micropython', board });
         await sleep(90);

@@ -18,7 +18,7 @@
 | `source`, `board` | `micropython` 和固件报告的板型 | `firmata`，没有板型字段 |
 | `light`, `lightUnit` | 3.0 的 LTR-308ALS 返回 `lx`，旧 ADC 为 `raw` | `raw`，0–4095 |
 | `sound` | `sound.read()` 的声音强度原始值，0–4095 | 麦克风原始值 |
-| `accel` | `[x, y, z]`，`g` 转成 `mg` | `[x, y, z]`，`mg` |
+| `accel` | `[x, y, z]`，`g` 转成 `mg`。实测 `accel[1]`（Y 轴）对应左右倾，`accel[0]`（X 轴）对应前后倾 | `[x, y, z]`，`mg` |
 | `gyro` | `[x, y, z]`，°/s | 空 |
 | `mag`, `heading` | `[x, y, z]`，mG 和罗盘角度 °，水平读角度 | 空 |
 | `buttons` | `A`、`B` 当前按下状态 | `A`、`B` 当前按下状态 |

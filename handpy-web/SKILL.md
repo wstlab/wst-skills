@@ -2,8 +2,8 @@
 name: handpy-web
 description: 这是一个软硬结合的交互网页制作技能，为掌控板（handpy）设计，提供掌控板和网页交互的编程模板，支持掌控板 1.0、2.0 和 3.0。建议使用掌控板的官方固件（在线刷固件地址 https://online.mpython.cn/ ），同时支持 pinpong 库固件，即 FirmataExpress。插入掌控板后，选择串口即可自动识别。相关作品和插件支持地址 https://github.com/vvplan/ 和 https://aim.quickform.cc/ 。适用于课堂实验、虚拟掌控板、实时图表和串口连接故障排查。
 metadata:
-  version: 1.2.0
-  updated: 2026-12-06
+  version: 1.2.3
+  updated: 2026-12-07
   requires: 桌面 Chrome 或 Edge（Web Serial）
 ---
 
@@ -33,8 +33,12 @@ metadata:
 
 ## 用读数驱动页面
 
-复用模板的 `handleSample(sample)` 或监听 `handpy-web:sample`，从事件 `detail` 取值。零是有效读数，字段缺失或为 `null` 时显示 `—`。3.0 的数字光照可用 `lx`，旧 ADC 按原始值显示。加速度统一为 `mg`，可用于平滑倾斜 3D 模型。用协议实际提供的触摸状态，Firmata 才使用原始值 `<50` 的规则。完整字段、空值和单位见 [采样记录](references/mpython.md#采样记录)。
+复用模板的 `handleSample(sample)` 或监听 `handpy-web:sample`，从事件 `detail` 取值。零是有效读数，字段缺失或为 `null` 时显示 `—`。3.0 的数字光照可用 `lx`，旧 ADC 按原始值显示。加速度统一为 `mg`，可用于平滑倾斜 3D 模型。实测掌控板的轴向对应是 `accel[1]`（Y 轴）为左右倾、`accel[0]`（X 轴）为前后倾，与传感器坐标轴的直觉相反，映射时不要用反；左右倾取负号才是与画面一致的方向。用协议实际提供的触摸状态，Firmata 才使用原始值 `<50` 的规则。完整字段、空值和单位见 [采样记录](references/mpython.md#采样记录)。
 
 ## 验证
 
 验证首次选择设备、协议识别、模拟输入、真机实时读数和断开后重连。用遮光、按 A/B、触摸、倾斜和转动板子核对面板。用「演示数据」或模拟串口验证时，区分模拟结果和实机结果。没有数据时根据日志判断是打开失败、传输超时还是协议不符。见 [验证与排查](references/verification.md)。
+
+## 改造成新页面时
+
+把模板改造成游戏、图表等新页面时，按 [改造检查清单](templates/README.md#改造页面时必须保留的部分) 逐项保留：状态栏随连接过程更新、显示实时读数、固件不兼容提示、读数中断回到空挡、断开时释放串口。交付前用真机或模拟串口走一遍连接流程，确认状态栏从"正在识别…"变为"实时数据"。
